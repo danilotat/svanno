@@ -309,7 +309,7 @@ svanno overlaps [OPTIONS] QUERY_VCF SUBJECT_VCF
   -s, --sizemargin FLOAT    Allowed positional margin as fraction of SV size
       --ignore-strand       Do not require matching strand
   -b, --count-only-best     Assign support to highest-QUAL query per subject breakpoint
-  -u, --ignore-unknown      Skip unrecognised symbolic alleles
+      --ignore-unknown      Skip unrecognised symbolic alleles
   -o, --output FILE
   -f, --format [tsv|csv]
 ```
