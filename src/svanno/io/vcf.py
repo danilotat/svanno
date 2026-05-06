@@ -335,25 +335,26 @@ def _parse_vcf(
         alt = v.ALT[0]
         ref = v.REF
         pos_0based = v.POS - 1  # convert 1-based VCF POS to 0-based
-
         # Determine svtype
-        svtype = _svtype_from_alt(alt)
-        if svtype is None:
-            svtype = _get_info(v, "SVTYPE")
-            if isinstance(svtype, bytes):
-                svtype = svtype.decode()
-        # Force BND for bracket / single-end notation
-        if svtype is not None and "[" in alt or "]" in alt:
-            svtype = "BND"
-        if alt.startswith(".") or alt.endswith("."):
-            svtype = "BND"
-        # Strip subtype qualifier (e.g. DEL:ME:ALU → DEL)
-        if svtype:
-            svtype = svtype.split(":")[0]
+        svtype = v.INFO.get('SVTYPE')
+        if not svtype:
+            svtype = _svtype_from_alt(alt)
+            if svtype is None:
+                svtype = _get_info(v, "SVTYPE")
+                if isinstance(svtype, bytes):
+                    svtype = svtype.decode()
+            # Force BND for bracket / single-end notation
+            if svtype is not None and "[" in alt or "]" in alt:
+                svtype = "BND"
+            if alt.startswith(".") or alt.endswith("."):
+                svtype = "BND"
+            # Strip subtype qualifier (e.g. DEL:ME:ALU → DEL)
+            if svtype:
+                svtype = svtype.split(":")[0]
 
         # QUAL / FILTER
         qual = float(v.QUAL) if v.QUAL is not None else None
-        filt = ";".join(v.FILTER) if v.FILTER else "PASS"
+        filt = v.FILTER if v.FILTER else "PASS"
 
         # Microhomology / CI
         hom_len = 0
