@@ -77,6 +77,22 @@ from svanno import breakend_ranges
 bf = breakend_ranges("sample.vcf")
 ```
 
+### Handling unpaired breakends (`infer_missing_breakends`)
+
+VCF BND records come in pairs: each record encodes the remote coordinate in its ALT string (e.g. `]chr7:1234567]N`). If only one of the two records is present — common when a caller emits a single-ended call or when a VCF has been subset — the unpaired breakend is dropped with a warning by default.
+
+With `infer_missing_breakends=True`, svanno synthesises a partner at the remote coordinate extracted from the ALT bracket notation. Strand is inferred from the bracket direction (`[` → `+`, `]` → `-`). The synthetic record gets the same QUAL and FILTER as the original but carries no INFO columns.
+
+```python
+bf = breakpoint_ranges("subset.vcf", infer_missing_breakends=True)
+```
+
+Use this when:
+- Working with VCFs that have been filtered to one breakend per pair.
+- The remote coordinate in ALT is reliable and you need all events to be paired for downstream operations.
+
+Avoid it when the missing partner is absent because the call is genuinely single-ended (use `breakend_ranges` instead).
+
 ### Partner operations
 
 ```python
@@ -95,6 +111,91 @@ from svanno import simple_event_type, simple_event_length
 types   = simple_event_type(bf)    # Series: DEL / DUP / INV / INS / CTX / BND
 lengths = simple_event_length(bf)  # Series (Int64): event size, NA for complex
 ```
+
+### SV clustering
+
+Groups SVs into proximity clusters (LINX germline Stage 2). SVs whose minimum inter-SV breakend distance is ≤ `max_proximity` on the same chromosomal arm are merged via union-find.
+
+```python
+from svanno.ops.cluster import cluster_proximity, assign_chromosome_arms
+
+# Optional: label each breakend as 'P' (p-arm) or 'Q' (q-arm)
+arms = assign_chromosome_arms(bf, centromere_bed="centromeres.bed")
+
+# Assign cluster IDs (integer Series, one per breakend)
+cluster_ids = cluster_proximity(
+    bf,
+    max_proximity=5_000,    # bp threshold (default 5 kb)
+    same_arm=True,          # restrict to same chromosomal arm
+    centromere_bed="centromeres.bed",
+)
+```
+
+Interchromosomal SVs (BND/CTX) that share the same pair of chromosomal arms are grouped regardless of distance.
+
+### LINX resolved event types
+
+Assigns a LINX-style `ResolvedType` label to each cluster. Requires a `cluster_id` column produced by `cluster_proximity()`.
+
+```python
+from svanno.core import BreakpointFrame
+from svanno.ops.classify import cluster_resolved_type
+
+# Attach cluster IDs to the frame first
+df = bf.df.copy()
+df["cluster_id"] = cluster_ids
+bf_clustered = BreakpointFrame.from_df(df)
+
+resolved = cluster_resolved_type(bf_clustered)
+# Series of strings: DEL / DUP / INV / INS / UNBAL_TRANS /
+#   LINE_INSERTION / RECIP_INV / RECIP_TRANS / TEMPLATED_INS /
+#   COMPLEX / INCOMPLETE
+```
+
+| ResolvedType | Description |
+|---|---|
+| `DEL` | Single-SV deletion |
+| `DUP` | Single-SV duplication |
+| `INV` | Single-SV inversion |
+| `INS` | Insertion-dominant SV |
+| `UNBAL_TRANS` | Unbalanced translocation (BND/CTX) |
+| `LINE_INSERTION` | Both breakends in LINE elements |
+| `RECIP_INV` | Two-SV balanced reciprocal inversion |
+| `RECIP_TRANS` | Two-SV balanced reciprocal translocation |
+| `TEMPLATED_INS` | Two-SV templated insertion |
+| `COMPLEX` | Multi-SV cluster, no simple pattern resolved |
+| `INCOMPLETE` | Unpaired breakends or orientation inconsistencies |
+
+### Gene and transcript annotation
+
+Intersects breakends with a gene model (GTF/GFF) to produce one row per (breakend, transcript) pair (LINX Stage 1).
+
+```python
+from svanno.annotation.genes import annotate_genes
+
+hits = annotate_genes(
+    bf,
+    gtf_path="gencode.v47.gtf.gz",
+    canonical_transcripts={"TP53": "ENST00000269305"},  # optional
+    upstream_distance=100_000,
+    downstream_distance=10_000,
+)
+```
+
+Output columns:
+
+| Column | Description |
+|---|---|
+| `gene` | HGNC symbol |
+| `transcript` | Ensembl transcript ID |
+| `is_canonical` | Whether this is the canonical isoform |
+| `region_type` | `UPSTREAM` / `INTRONIC` / `EXONIC` / `DOWNSTREAM` |
+| `coding_type` | `UTR5` / `UTR3` / `CODING` / `NON_CODING` |
+| `exon_rank` | Exon number (1-based) |
+| `exon_phase` | Reading frame at this exon boundary |
+| `is_disruptive` | True when in a coding exon or within 2 bp of a splice site |
+| `biotype` | Transcript biotype (`protein_coding`, `lincRNA`, …) |
+| `dist_to_splice` | Distance to nearest splice site (bp) |
 
 ### Overlap detection
 
@@ -156,7 +257,7 @@ matches = find_ins_dup_overlaps(query_bf, subject_bf)
 
 ## CLI
 
-All commands write tabular data to stdout (or `--output FILE`) and progress/summary lines to stderr.
+All commands write tabular data to stdout (or `--output FILE`) and progress/summary lines to stderr. Coordinates are 0-based half-open (BED convention).
 
 ### parse
 
@@ -250,10 +351,73 @@ svanno from-bedpe sample.bedpe -o sample.vcf
 svanno from-bedpe sample.bedpe --reference hg38 -o sample.vcf
 ```
 
+### annotate-genes
+
+Intersect breakends with a gene model and emit per-(breakend, transcript) gene impact rows.
+
+```
+svanno annotate-genes [OPTIONS] VCF GTF
+
+  -u, --upstream INT        Window (bp) upstream of TSS labelled UPSTREAM (default: 100000)
+  -d, --downstream INT      Window (bp) downstream of TES labelled DOWNSTREAM (default: 10000)
+  -c, --canonical FILE      TSV with columns gene,transcript_id for canonical isoform mapping
+  [common parse options]
+  -o, --output FILE
+  -f, --format [tsv|csv]
+```
+
+```bash
+svanno annotate-genes sample.vcf gencode.v47.gtf.gz
+svanno annotate-genes sample.vcf gencode.v47.gtf.gz --canonical mane.tsv -o hits.tsv
+```
+
+### cluster
+
+Assign SVs to proximity clusters and emit the breakend table with an added `cluster_id` column.
+
+```
+svanno cluster [OPTIONS] VCF
+
+  -p, --max-proximity INT   Max inter-SV breakend distance (bp) for merging (default: 5000)
+  -C, --centromere-bed FILE BED file with centromere positions for arm-aware clustering
+      --no-same-arm         Disable arm-aware clustering
+  [common parse options]
+  -o, --output FILE
+  -f, --format [tsv|csv]
+```
+
+```bash
+svanno cluster sample.vcf
+svanno cluster sample.vcf --max-proximity 10000 --centromere-bed centromeres.bed -o clustered.tsv
+```
+
+### classify-cluster
+
+Cluster SVs and assign LINX resolved event types in one step. Emits the breakend table with `cluster_id` and `RESOLVED_EVENT` columns.
+
+```
+svanno classify-cluster [OPTIONS] VCF
+
+  -p, --max-proximity INT   Max inter-SV breakend distance (bp) (default: 5000)
+  -C, --centromere-bed FILE BED file with centromere positions
+      --no-same-arm         Disable arm-aware clustering
+  [common parse options]
+  -o, --output FILE
+  -f, --format [tsv|csv]
+```
+
+```bash
+svanno classify-cluster sample.vcf
+svanno classify-cluster sample.vcf --max-proximity 10000 -o resolved.tsv
+```
+
+`RESOLVED_EVENT` values follow the LINX taxonomy: `DEL`, `DUP`, `INV`, `INS`, `UNBAL_TRANS`, `LINE_INSERTION`, `RECIP_INV`, `RECIP_TRANS`, `TEMPLATED_INS`, `COMPLEX`, `INCOMPLETE`.
+
 ## Design notes
 
 - `BreakpointFrame` wraps a pandas DataFrame and does not depend on pyranges for storage. PyRanges is used only for overlap computations and can be swapped without affecting the data model.
 - Confidence interval widening: by default, `breakpoint_ranges` incorporates `CIPOS`/`CIEND`/`HOMLEN` into the interval width. Pass `nominal_position=True` to keep all intervals at width 1.
+- The LINX porting follows the germline-mode pipeline: per-breakend gene annotation (`annotation/genes.py`), proximity clustering (`ops/cluster.py`), and resolved-type classification (`ops/classify.py`). Cancer-specific stages (copy-number integration, BFB/ecDNA detection) are out of scope.
 - The `numt_detect` and `rt_detect` functions are present as deprecated stubs. Their implementations have moved to the dedicated `svaNumt` and `svaRetro` packages in the R ecosystem.
 
 ## Dependencies
