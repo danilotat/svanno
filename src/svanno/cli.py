@@ -2,11 +2,14 @@
 
 Commands
 --------
-  parse      Parse a VCF into a breakend TSV table.
-  classify   Classify SVs by type and length.
-  overlaps   Count breakpoint overlaps between two VCF files.
-  to-bedpe   Convert a VCF to BEDPE format.
-  from-bedpe Convert a BEDPE file to VCF BND notation.
+  parse            Parse a VCF into a breakend TSV table.
+  classify         Classify SVs by type and length.
+  overlaps         Count breakpoint overlaps between two VCF files.
+  to-bedpe         Convert a VCF to BEDPE format.
+  from-bedpe       Convert a BEDPE file to VCF BND notation.
+  annotate-genes   Annotate breakends with gene/transcript impacts.
+  cluster          Assign SVs to proximity clusters.
+  classify-cluster Assign LINX resolved types to clusters.
 
 Usage
 -----
@@ -16,6 +19,9 @@ Usage
   svanno overlaps query.vcf subject.vcf
   svanno to-bedpe input.vcf -o output.bedpe
   svanno from-bedpe input.bedpe -o output.vcf
+  svanno annotate-genes input.vcf genes.gtf
+  svanno cluster input.vcf
+  svanno classify-cluster input.vcf
 
 Coordinates in all tabular output are 0-based half-open (BED convention).
 """
@@ -365,3 +371,189 @@ def cmd_from_bedpe(bedpe, output, reference):
     else:
         breakpoint_frame_to_vcf(bf, output, reference_name=reference)
         click.echo(f"Wrote VCF to {output}", err=True)
+
+
+# ---------------------------------------------------------------------------
+# annotate-genes
+# ---------------------------------------------------------------------------
+
+@cli.command("annotate-genes")
+@click.argument("vcf", type=click.Path(exists=True, dir_okay=False))
+@click.argument("gtf", type=click.Path(exists=True, dir_okay=False))
+@_vcf_parse_options
+@_output_option
+@_format_option
+@click.option(
+    "--upstream", "-u", default=100_000, show_default=True, metavar="INT",
+    help="Window (bp) upstream of TSS annotated as UPSTREAM.",
+)
+@click.option(
+    "--downstream", "-d", default=10_000, show_default=True, metavar="INT",
+    help="Window (bp) downstream of TES annotated as DOWNSTREAM.",
+)
+@click.option(
+    "--canonical", "-c", default=None, metavar="FILE",
+    type=click.Path(exists=True, dir_okay=False),
+    help="TSV with columns gene,transcript_id mapping genes to canonical isoforms.",
+)
+def cmd_annotate_genes(vcf, gtf, nominal_position, infer_missing, ignore_unknown, info,
+                       output, fmt, upstream, downstream, canonical):
+    """Annotate breakends with per-transcript gene impact.
+
+    Intersects each breakend with the gene model in GTF, producing one row
+    per (breakend, transcript) pair with columns: gene, transcript,
+    is_canonical, region_type, coding_type, exon_rank, exon_phase,
+    is_disruptive, biotype, dist_to_splice.
+
+    \b
+    Examples:
+      svanno annotate-genes sample.vcf gencode.gtf.gz
+      svanno annotate-genes sample.vcf gencode.gtf.gz --canonical mane.tsv -o hits.tsv
+    """
+    from svanno.annotation.genes import annotate_genes
+
+    bf = _parse_bf(vcf, nominal_position, infer_missing, ignore_unknown, info)
+    click.echo(f"Parsed {len(bf)} breakends from {Path(vcf).name}", err=True)
+
+    canonical_map: dict[str, str] | None = None
+    if canonical:
+        canon_df = pd.read_csv(canonical, sep="\t")
+        canonical_map = dict(zip(canon_df.iloc[:, 0], canon_df.iloc[:, 1]))
+
+    try:
+        hits = annotate_genes(
+            bf,
+            gtf,
+            canonical_transcripts=canonical_map,
+            upstream_distance=upstream,
+            downstream_distance=downstream,
+        )
+    except Exception as exc:
+        raise click.ClickException(str(exc)) from exc
+
+    click.echo(f"Gene hits: {len(hits)} (breakend, transcript) pairs", err=True)
+    _write_table(hits, output, fmt)
+
+
+# ---------------------------------------------------------------------------
+# cluster
+# ---------------------------------------------------------------------------
+
+@cli.command("cluster")
+@click.argument("vcf", type=click.Path(exists=True, dir_okay=False))
+@_vcf_parse_options
+@_output_option
+@_format_option
+@click.option(
+    "--max-proximity", "-p", default=5_000, show_default=True, metavar="INT",
+    help="Maximum inter-SV breakend distance (bp) for merging two SVs.",
+)
+@click.option(
+    "--centromere-bed", "-C", default=None, metavar="FILE",
+    type=click.Path(exists=True, dir_okay=False),
+    help="BED file with centromere positions (chrom, start, end).  Required "
+         "for arm-aware clustering.",
+)
+@click.option(
+    "--no-same-arm", is_flag=True, default=False,
+    help="Disable arm-aware clustering; compare all breakends on the same chromosome.",
+)
+def cmd_cluster(vcf, nominal_position, infer_missing, ignore_unknown, info,
+                output, fmt, max_proximity, centromere_bed, no_same_arm):
+    """Assign SVs to proximity clusters.
+
+    Adds a cluster_id column to the breakend table.  SVs whose nearest
+    inter-SV breakend distance is ≤ max_proximity are grouped together.
+
+    \b
+    Examples:
+      svanno cluster sample.vcf
+      svanno cluster sample.vcf --max-proximity 10000 --centromere-bed centromeres.bed
+    """
+    from svanno.ops.cluster import cluster_proximity
+
+    bf = _parse_bf(vcf, nominal_position, infer_missing, ignore_unknown, info)
+    click.echo(f"Parsed {len(bf)} breakends from {Path(vcf).name}", err=True)
+
+    try:
+        cluster_ids = cluster_proximity(
+            bf,
+            max_proximity=max_proximity,
+            same_arm=not no_same_arm,
+            centromere_bed=centromere_bed,
+        )
+    except Exception as exc:
+        raise click.ClickException(str(exc)) from exc
+
+    out = bf.df.copy()
+    out["cluster_id"] = cluster_ids
+    n_clusters = cluster_ids.nunique()
+    click.echo(f"Assigned {len(bf)} breakends to {n_clusters} clusters", err=True)
+    _write_table(out, output, fmt)
+
+
+# ---------------------------------------------------------------------------
+# classify-cluster
+# ---------------------------------------------------------------------------
+
+@cli.command("classify-cluster")
+@click.argument("vcf", type=click.Path(exists=True, dir_okay=False))
+@_vcf_parse_options
+@_output_option
+@_format_option
+@click.option(
+    "--max-proximity", "-p", default=5_000, show_default=True, metavar="INT",
+    help="Max inter-SV breakend distance (bp) used when clustering.",
+)
+@click.option(
+    "--centromere-bed", "-C", default=None, metavar="FILE",
+    type=click.Path(exists=True, dir_okay=False),
+    help="BED file with centromere positions for arm-aware clustering.",
+)
+@click.option(
+    "--no-same-arm", is_flag=True, default=False,
+    help="Disable arm-aware clustering.",
+)
+def cmd_classify_cluster(vcf, nominal_position, infer_missing, ignore_unknown, info,
+                         output, fmt, max_proximity, centromere_bed, no_same_arm):
+    """Cluster SVs and assign LINX resolved event types.
+
+    First clusters SVs by proximity (cluster_proximity), then assigns a
+    LINX-style ResolvedType to each cluster (cluster_resolved_type).
+    The result is emitted as a RESOLVED_EVENT column in the breakend table.
+
+    \b
+    Examples:
+      svanno classify-cluster sample.vcf
+      svanno classify-cluster sample.vcf --max-proximity 10000 -o classified.tsv
+    """
+    from svanno.ops.classify import cluster_resolved_type
+    from svanno.ops.cluster import cluster_proximity
+
+    bf = _parse_bf(vcf, nominal_position, infer_missing, ignore_unknown, info)
+    click.echo(f"Parsed {len(bf)} breakends from {Path(vcf).name}", err=True)
+
+    try:
+        cluster_ids = cluster_proximity(
+            bf,
+            max_proximity=max_proximity,
+            same_arm=not no_same_arm,
+            centromere_bed=centromere_bed,
+        )
+    except Exception as exc:
+        raise click.ClickException(str(exc)) from exc
+
+    # Attach cluster_id so cluster_resolved_type can read it
+    df_with_cluster = bf.df.copy()
+    df_with_cluster["cluster_id"] = cluster_ids
+    from svanno.core import BreakpointFrame
+    bf_clustered = BreakpointFrame.from_df(df_with_cluster)
+
+    resolved = cluster_resolved_type(bf_clustered)
+
+    out = df_with_cluster.copy()
+    out["RESOLVED_EVENT"] = resolved
+
+    counts = resolved.value_counts()
+    click.echo(f"Resolved event types:\n{counts.to_string()}", err=True)
+    _write_table(out, output, fmt)
