@@ -88,11 +88,11 @@ def annotate_genes(
     # ------------------------------------------------------------------
     _TX_COLS = [
         "Chromosome", "Start", "End", "Strand",
-        "transcript_id", "gene_name", "transcript_biotype",
+        "transcript_id", "gene_name", "transcript_type",
     ]
     tx_core = tx_df[_TX_COLS].copy().rename(columns={
         "gene_name": "_gene",
-        "transcript_biotype": "_biotype",
+        "transcript_type": "_biotype",
     })
     # Preserve original transcript bounds for region-type classification
     tx_core["_tx_start"] = tx_core["Start"]
@@ -204,7 +204,7 @@ def _annotate_hits(
             continue
         tid = row["transcript_id"]
         gene = row.get("_gene") or row.get("gene_name")
-        biotype = row.get("_biotype") or row.get("transcript_biotype")
+        biotype = row.get("_type") or row.get("transcript_type")
         tx_strand = row.get("Strand", "+")
         tx_start = int(row["_tx_start"])
         tx_end = int(row["_tx_end"])

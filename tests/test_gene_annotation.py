@@ -26,7 +26,7 @@ def minimal_gtf(tmp_path) -> Path:
     # CDS: 1200-1800, 4000-5000, 7000-8500
     content = textwrap.dedent("""\
         chr17\tENSEMBL\tgene\t1001\t9000\t.\t+\t.\tgene_id "ENSG001"; gene_name "TP53";
-        chr17\tENSEMBL\ttranscript\t1001\t9000\t.\t+\t.\tgene_id "ENSG001"; gene_name "TP53"; transcript_id "ENST001"; transcript_biotype "protein_coding";
+        chr17\tENSEMBL\ttranscript\t1001\t9000\t.\t+\t.\tgene_id "ENSG001"; gene_name "TP53"; transcript_id "ENST001"; transcript_type "protein_coding";
         chr17\tENSEMBL\texon\t1001\t2000\t.\t+\t.\tgene_id "ENSG001"; transcript_id "ENST001"; exon_number "1";
         chr17\tENSEMBL\texon\t4001\t5000\t.\t+\t.\tgene_id "ENSG001"; transcript_id "ENST001"; exon_number "2";
         chr17\tENSEMBL\texon\t7001\t9000\t.\t+\t.\tgene_id "ENSG001"; transcript_id "ENST001"; exon_number "3";
