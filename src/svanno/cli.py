@@ -50,7 +50,7 @@ def _vcf_parse_options(fn):
         help="Infer synthetic partner breakends for unpaired BND records.",
     )(fn)
     fn = click.option(
-        "--ignore-unknown", is_flag=True, default=False,
+        "--ignore-unknown", "-u", is_flag=True, default=False,
         help="Silently skip unrecognised symbolic allele types.",
     )(fn)
     fn = click.option(
@@ -235,7 +235,7 @@ def cmd_classify(vcf, nominal_position, infer_missing, ignore_unknown, info,
               help="Do not require matching strand for overlap.")
 @click.option("--count-only-best", "-b", is_flag=True, default=False,
               help="Assign each subject breakpoint's support to its best-QUAL query only.")
-@click.option("--ignore-unknown", is_flag=True, default=False,
+@click.option("--ignore-unknown", "-u", is_flag=True, default=False,
               help="Silently skip unrecognised symbolic allele types.")
 def cmd_overlaps(query_vcf, subject_vcf, output, fmt, maxgap, sizemargin,
                  ignore_strand, count_only_best, ignore_unknown):
@@ -380,7 +380,14 @@ def cmd_from_bedpe(bedpe, output, reference):
 @cli.command("annotate-genes")
 @click.argument("vcf", type=click.Path(exists=True, dir_okay=False))
 @click.argument("gtf", type=click.Path(exists=True, dir_okay=False))
-@_vcf_parse_options
+@click.option("--nominal-position", "-n", is_flag=True, default=False,
+              help="Use nominal VCF position only; do not widen by CI/HOMLEN.")
+@click.option("--infer-missing", "-m", is_flag=True, default=False,
+              help="Infer synthetic partner breakends for unpaired BND records.")
+@click.option("--ignore-unknown", is_flag=True, default=False,
+              help="Silently skip unrecognised symbolic allele types.")
+@click.option("--info", "-I", multiple=True, metavar="FIELD",
+              help="Extra VCF INFO fields to include as columns (repeatable).")
 @_output_option
 @_format_option
 @click.option(
