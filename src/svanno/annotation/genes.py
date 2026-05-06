@@ -204,7 +204,7 @@ def _annotate_hits(
             continue
         tid = row["transcript_id"]
         gene = row.get("_gene") or row.get("gene_name")
-        biotype = row.get("_type") or row.get("transcript_type")
+        biotype = row.get("_biotype") or row.get("transcript_type")
         tx_strand = row.get("Strand", "+")
         tx_start = int(row["_tx_start"])
         tx_end = int(row["_tx_end"])
