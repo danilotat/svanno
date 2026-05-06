@@ -29,8 +29,8 @@ class TestClusterProximity:
         assert ids["a1"] == ids["b1"]
 
     def test_boundary_exactly_at_max_proximity(self):
-        # min pairwise distance (a2 at 100, b1 at 5000) = 4900 ≤ 5000 → merge
-        rows = del_pair("a1", "a2", "chr1", 0, 100) + del_pair("b1", "b2", "chr1", 5_000, 5_100)
+        # min pairwise distance (a2 at 100, b1 at 5100) = 5000 == max_proximity → merge
+        rows = del_pair("a1", "a2", "chr1", 0, 100) + del_pair("b1", "b2", "chr1", 5_100, 5_200)
         bf = make_bf(rows)
         ids = cluster_proximity(bf, max_proximity=5_000)
         assert ids["a1"] == ids["b1"]
