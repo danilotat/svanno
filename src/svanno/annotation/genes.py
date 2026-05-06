@@ -47,9 +47,9 @@ def annotate_genes(
     gtf_path:
         Path to a GTF file (plain or gzip-compressed).
     canonical_transcripts:
-        Optional mapping of gene_symbol → transcript_id identifying
-        canonical isoforms (e.g. MANE Select).  When provided, the
-        is_canonical column is set accordingly.
+        Optional override mapping of gene_symbol → transcript_id.  When
+        omitted, canonical isoforms are detected automatically from the
+        MANE_Select tag in the GENCODE GTF.
     upstream_distance:
         Window (bp) upstream of the transcript TSS annotated as UPSTREAM.
     downstream_distance:
@@ -69,6 +69,12 @@ def annotate_genes(
 
     if len(tx_df) == 0:
         return _empty_gene_hits()
+
+    # Build canonical map from GENCODE MANE_Select tags; user dict takes precedence.
+    gtf_canonical = _canonical_from_mane_select(tx_df)
+    if canonical_transcripts:
+        gtf_canonical.update(canonical_transcripts)
+    canonical_transcripts = gtf_canonical
 
     # ------------------------------------------------------------------
     # Build fast lookup tables indexed by transcript_id
@@ -142,6 +148,15 @@ def annotate_genes(
 # ---------------------------------------------------------------------------
 # Internal helpers
 # ---------------------------------------------------------------------------
+
+def _canonical_from_mane_select(tx_df: pd.DataFrame) -> dict[str, str]:
+    """Return gene_name → transcript_id for GENCODE MANE_Select transcripts."""
+    if "tag" not in tx_df.columns:
+        return {}
+    mask = tx_df["tag"].astype(str).str.contains("MANE_Select", na=False)
+    mane = tx_df.loc[mask, ["gene_name", "transcript_id"]].dropna()
+    return dict(zip(mane["gene_name"], mane["transcript_id"]))
+
 
 def _build_feature_lookup(
     df: pd.DataFrame,

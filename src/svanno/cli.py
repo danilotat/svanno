@@ -394,7 +394,7 @@ def cmd_from_bedpe(bedpe, output, reference):
 @click.option(
     "--canonical", "-c", default=None, metavar="FILE",
     type=click.Path(exists=True, dir_okay=False),
-    help="TSV with columns gene,transcript_id mapping genes to canonical isoforms.",
+    help="TSV with columns gene,transcript_id overriding MANE_Select canonical detection.",
 )
 def cmd_annotate_genes(vcf, gtf, nominal_position, infer_missing, ignore_unknown, info,
                        output, fmt, upstream, downstream, canonical):
