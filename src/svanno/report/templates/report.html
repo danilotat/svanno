@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>svanno report</title>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: Inter, system-ui, -apple-system, sans-serif;
+      background: #F4F6F9;
+      color: #1A2332;
+      min-height: 100vh;
+    }
+    header {
+      background: #1A2332;
+      color: #fff;
+      padding: 18px 32px;
+      display: flex;
+      align-items: center;
+      gap: 24px;
+    }
+    header h1 { font-size: 1.25rem; font-weight: 600; letter-spacing: -0.01em; }
+    header .meta {
+      font-size: 0.8rem;
+      color: #8FA3B8;
+      margin-left: auto;
+      text-align: right;
+      line-height: 1.6;
+    }
+    .summary-bar {
+      background: #fff;
+      border-bottom: 1px solid #E4E9EF;
+      padding: 14px 32px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .summary-bar .total {
+      font-size: 0.875rem;
+      font-weight: 600;
+      color: #4A5568;
+      margin-right: 8px;
+    }
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      background: #EEF2F7;
+      color: #2D3748;
+    }
+    .chip.DEL { background: #FCE8E8; color: #C0392B; }
+    .chip.DUP { background: #EAF3FB; color: #2471A3; }
+    .chip.INV { background: #FEF3CD; color: #B7770D; }
+    .chip.INS { background: #EAFAF1; color: #1E8449; }
+    .chip.CTX { background: #F3E8FF; color: #6B2FA0; }
+    .chip.BND { background: #F2F3F4; color: #616A6B; }
+    main { padding: 28px 32px; max-width: 1400px; margin: 0 auto; }
+    section.report-section {
+      background: #fff;
+      border-radius: 8px;
+      border: 1px solid #E4E9EF;
+      margin-bottom: 24px;
+      overflow: hidden;
+    }
+    section.report-section h2 {
+      font-size: 0.9rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #5A6A7A;
+      padding: 16px 20px;
+      border-bottom: 1px solid #E4E9EF;
+      background: #F8FAFC;
+    }
+    .figures-grid {
+      display: flex;
+      flex-direction: column;
+    }
+    .figure-wrap {
+      padding: 16px 20px;
+      border-bottom: 1px solid #E4E9EF;
+    }
+    .figure-wrap:last-child { border-bottom: none; }
+    .figure-wrap .js-plotly-plot { width: 100% !important; }
+    footer {
+      text-align: center;
+      font-size: 0.75rem;
+      color: #A0AEC0;
+      padding: 24px 32px 32px;
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>svanno report</h1>
+  <div class="meta">
+    {% if vcf_path %}<div>{{ vcf_path | e }}</div>{% endif %}
+    <div>Generated {{ now }}</div>
+  </div>
+</header>
+
+<div class="summary-bar">
+  <span class="total">{{ total_events }} events</span>
+  {% for etype, count in type_counts.items() | sort %}
+    <span class="chip {{ etype }}">{{ etype }} {{ count }}</span>
+  {% endfor %}
+</div>
+
+<main>
+  {% for section in sections %}
+  <section class="report-section">
+    <h2>{{ section.title | e }}</h2>
+    <div class="figures-grid">
+      {% for fig_html in section.figures %}
+      <div class="figure-wrap">{{ fig_html | safe }}</div>
+      {% endfor %}
+    </div>
+  </section>
+  {% endfor %}
+</main>
+
+<footer>svanno &mdash; structural variant annotation toolkit</footer>
+
+</body>
+</html>

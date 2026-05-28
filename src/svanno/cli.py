@@ -177,8 +177,15 @@ def cmd_parse(vcf, nominal_position, infer_missing, ignore_unknown, info,
     metavar="FLOAT",
     help="ins_len / |sv_len| ratio above which an event is called INS.",
 )
+@click.option(
+    "--report", "report_output",
+    default=None,
+    type=click.Path(dir_okay=False),
+    metavar="HTML",
+    help="Write an HTML summary report to this path.",
+)
 def cmd_classify(vcf, nominal_position, infer_missing, ignore_unknown, info,
-                 output, fmt, insertion_threshold):
+                 output, fmt, insertion_threshold, report_output):
     """Classify structural variants by type and length.
 
     Outputs a table with columns: name, svtype, event_type, event_length.
@@ -216,6 +223,11 @@ def cmd_classify(vcf, nominal_position, infer_missing, ignore_unknown, info,
         f"Event type counts:\n{types.value_counts().to_string()}", err=True
     )
     _write_table(out, output, fmt)
+
+    if report_output:
+        from svanno.report import generate_classify_report
+        generate_classify_report(out, report_output, vcf_path=vcf)
+        click.echo(f"Report written to {report_output}", err=True)
 
 
 # ---------------------------------------------------------------------------

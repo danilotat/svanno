@@ -19,6 +19,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+report = [
+    "plotly>=5.0",
+    "jinja2>=3.0",
+]
 dev = [
     "pytest>=8",
     "pytest-cov",
